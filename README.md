@@ -97,7 +97,7 @@ The diagram below shows the complete end-to-end execution flow — from a GitHub
 graph TD
     GH[📦 GitHub Repository] -->|Push triggers build| J[⚙️ Jenkins CI/CD Pipeline]
     GH -->|Push triggers workflow| GA[☁️ GitHub Actions]
-    J -->|docker build + mvn clean test| D
+    J -->|mvn clean test on self-hosted server| D
     GA -->|mvn clean test on GitHub-hosted runner| D
 
     subgraph D[🐳 Test Execution]
@@ -127,7 +127,7 @@ graph TD
 
 **Flow summary:**
 - **GitHub push** → triggers both Jenkins (self-hosted) and GitHub Actions (cloud-native) simultaneously
-- **Jenkins** → builds Docker image and runs `mvn clean test` on a local Windows server
+- **Jenkins** → pulls the latest code and runs `mvn clean test` on a local Windows server, with credentials passed as build parameters
 - **GitHub Actions** → runs `mvn clean test` on a GitHub-hosted Ubuntu runner, credentials injected via GitHub Secrets
 - **Docker** → provides identical execution environment on any machine
 - **TokenManager** → automatically renews the OAuth2 token shortly before it expires (no manual intervention)
