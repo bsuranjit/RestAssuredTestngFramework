@@ -39,16 +39,16 @@ BUILD SUCCESS — Total time: ~40–45 seconds (Docker) / ~30–35 seconds (Jenk
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Java | 11 | Core language |
-| REST Assured | 5.4.0 | API automation DSL |
-| TestNG | 7.10.2 | Test framework & parallel execution |
-| Jackson Databind | 2.17.2 | JSON serialization / deserialization |
+| Java | 11 (JDK) | Core language (`pom.xml` compiles at source/target level 1.8) |
+| REST Assured | 4.3.3 | API automation DSL |
+| TestNG | 7.3.0 | Test framework & parallel execution |
+| Jackson Databind | 2.13.3 | JSON serialization / deserialization |
 | Lombok | 1.18.32 | Boilerplate code reduction |
-| Allure | 2.27.0 | Test reporting |
+| Allure (allure-testng) | 2.19.0 | Test reporting |
 | JavaFaker | 1.0.2 | Dynamic test data generation |
-| AspectJ | 1.9.22 | Allure + TestNG integration |
-| Maven Surefire | 3.2.5 | Test runner & parallel config |
-| Docker | Latest | Containerized test execution |
+| AspectJ | 1.9.9.1 | Allure + TestNG integration |
+| Maven Surefire | 3.0.0-M7 | Test runner & parallel config |
+| Docker | `maven:3.8.6-openjdk-11` base image | Containerized test execution |
 | Jenkins | Latest | Self-hosted CI/CD pipeline |
 | GitHub Actions | Latest | Cloud-native CI/CD pipeline |
 | GitHub | - | Version control & pipeline trigger |
@@ -74,7 +74,7 @@ BUILD SUCCESS — Total time: ~40–45 seconds (Docker) / ~30–35 seconds (Jenk
 │     API LAYER        │  │        POJO LAYER            │
 │  SpecBuilder.java    │  │  Playlist / Owner /          │
 │  TokenManager.java   │  │  Tracks / Error.java         │
-│  RestResource.java   │  │  (Serialization models)      │
+│  Restresource.java   │  │  (Serialization models)      │
 │  Route.java          │  └─────────────────────────────┘
 │  StatusCode.java     │
 └──────────┬───────────┘
@@ -101,10 +101,10 @@ graph TD
     GA -->|mvn clean test on GitHub-hosted runner| D
 
     subgraph D[🐳 Test Execution]
-        TS[🧪 TestNG Suite\n5 Parallel Threads]
+        TS[🧪 TestNG Suite\nParallel test methods]
         TS --> PA[PlaylistApi\nApplication Layer - Facade Pattern]
         PA --> SB[SpecBuilder\nReusable Request Setup]
-        PA --> TM[🔐 TokenManager\nOAuth2 Singleton Pattern]
+        PA --> TM[🔐 TokenManager\nShared OAuth2 token cache]
         SB --> RR[REST Assured\nHTTP Client]
         TM -->|Renews token before expiry| RR
     end
@@ -131,7 +131,7 @@ graph TD
 - **GitHub Actions** → runs `mvn clean test` on a GitHub-hosted Ubuntu runner, credentials injected via GitHub Secrets
 - **Docker** → provides identical execution environment on any machine
 - **TokenManager** → automatically renews the OAuth2 token shortly before it expires (no manual intervention)
-- **5 parallel threads** → execute simultaneously with no data collisions observed
+- **Parallel execution** → Surefire runs test methods in parallel (`threadCount` 10), so all 5 current tests run at the same time with no data collisions observed
 - **Allure** → generates visual report with full request/response details
 
 ---
@@ -158,19 +158,19 @@ docker run -e CLIENT_ID=xxx -e CLIENT_SECRET=xxx spotify-test-framework
 `SpecBuilder.java` provides centralized, reusable `RequestSpecification` and `ResponseSpecification` objects — eliminating duplication across all test classes and ensuring consistent headers, base URIs, and content types.
 
 ### ✅ POJO-Based Serialization & Deserialization
-All request bodies and response payloads are mapped to Java POJOs using Jackson Databind. Lombok annotations (`@Getter`, `@Setter`, `@Builder`) eliminate boilerplate getter/setter code.
+All request bodies and response payloads are mapped to Java POJOs using Jackson Databind. Lombok annotations (`@Getter`, `@Setter`) eliminate boilerplate getter/setter code.
 
 ### ✅ Parallel Test Execution
-Tests run across 5 concurrent threads via Maven Surefire configuration — reducing total execution time compared to sequential runs.
+Maven Surefire runs TestNG test methods in parallel (`<parallel>methods</parallel>`, `<threadCount>10</threadCount>`). With the current 5 tests, all of them run at the same time, which reduces total execution time compared to sequential runs.
 
 ### ✅ Dynamic Test Data Generation
 `FakerUtils.java` uses JavaFaker to generate unique playlist names and descriptions for every test run — ensuring tests are never dependent on hardcoded static data.
 
 ### ✅ Positive & Negative Scenario Coverage
-The framework tests both success paths and failure paths — including expired token handling (401), missing required field validation (400), and full CRUD operations (GET, POST, PUT).
+The framework tests both success paths and failure paths — including invalid/expired token handling (401), missing required field validation (400), and full CRUD operations (GET, POST, PUT).
 
 ### ✅ Allure Test Reporting
-Allure reports provide rich visual test execution reports with request/response details, step-by-step breakdowns, and pass/fail history.
+Allure reports provide visual test execution reports with step-by-step breakdowns (via `@Step` annotations) and pass/fail history. Full request and response details are logged by REST Assured (`LogDetail.ALL`) in the console output.
 
 ### ✅ Dual CI/CD Integration
 The framework runs on **both** Jenkins (self-hosted) and GitHub Actions (cloud-native) simultaneously — demonstrating versatility across enterprise on-premise and modern cloud-native automation approaches. Both pipelines inject credentials securely via environment variables (Jenkins Build Parameters / GitHub Secrets), with zero secrets committed to source control.
@@ -185,7 +185,7 @@ Building an enterprise-style framework from scratch involves solving real-world 
 
 **Challenge:** The Spotify Web API requires OAuth2 authentication, and tokens expire frequently. Hardcoding tokens or manually refreshing them breaks any CI/CD or nightly scheduling, making it impossible to achieve "hands-off" automation.
 
-**Solution:** I implemented a custom `TokenManager` class using the **Singleton Pattern**. The framework performs proactive "check-and-refresh" logic: before each request, `TokenManager.getToken()` checks the cached expiry time (with a 300-second buffer), and if the token is about to expire it transparently POSTs to the token endpoint using the refresh-token grant, caches the new token, and returns it — so requests are sent with a valid token and tests are never interrupted.
+**Solution:** I implemented a custom `TokenManager` class that keeps **one shared, class-level token cache** for the whole test run. The framework performs proactive "check-and-refresh" logic: before each request, `TokenManager.getToken()` checks the cached expiry time (with a 300-second buffer), and if the token is about to expire it transparently POSTs to the token endpoint using the refresh-token grant, caches the new token, and returns it — so requests are sent with a valid token and tests are never interrupted.
 
 ```
 Flow: getToken() → expiry check → (if near expiry) refresh via /api/token → Fresh Token → API Call → ✅ Pass
@@ -212,7 +212,7 @@ Flow: getToken() → expiry check → (if near expiry) refresh via /api/token �
 
 ### 3. Preventing Data Collision in Parallel Execution
 
-**Challenge:** Running tests in parallel (5 concurrent threads via TestNG/Surefire) created the risk of data contention or race conditions — especially during authentication and playlist creation where hardcoded data would cause conflicts.
+**Challenge:** Running tests in parallel (TestNG/Surefire, all 5 tests at once) created the risk of data contention or race conditions — especially during authentication and playlist creation where hardcoded data would cause conflicts.
 
 **Solution:**
 - **Data Isolation:** Integrated `JavaFaker` to generate unique, random playlist names and descriptions for every execution, ensuring that concurrent threads never collide on test data.
@@ -224,7 +224,7 @@ Flow: getToken() → expiry check → (if near expiry) refresh via /api/token �
 
 **Challenge:** When a test fails in a CI/CD pipeline, reading raw console logs is time-consuming and often lacks sufficient context for a quick root-cause analysis. Generic, swallowed exception messages made this worse — a caught exception that just says "failed to get token" hides whether the real cause is a bad credential, a network issue, or a missing config value.
 
-**Solution:** I integrated **Allure Reporting** with the framework, using `@Step` annotations and automatic attachment of request/response payloads to turn CI/CD failure logs into rich, visual reports. I also refactored exception handling in `TokenManager` to surface the actual underlying error (HTTP status code and response body) instead of a generic message — making failures much faster to diagnose.
+**Solution:** I integrated **Allure Reporting** with the framework, using `@Step` annotations to turn CI/CD results into visual, step-by-step reports, alongside full REST Assured request/response logging. I also refactored exception handling in `TokenManager` to surface the actual underlying error (HTTP status code and response body) instead of a generic message — making failures much faster to diagnose.
 
 ---
 
@@ -240,7 +240,7 @@ src/
     ├── java/
     │   └── com/spotify/oauth2/
     │       ├── api/
-    │       │   ├── RestResource.java
+    │       │   ├── Restresource.java
     │       │   ├── Route.java
     │       │   ├── SpecBuilder.java
     │       │   ├── StatusCode.java
@@ -250,6 +250,7 @@ src/
     │       ├── pojo/
     │       │   ├── Error.java
     │       │   ├── ExternalUrls.java
+    │       │   ├── ExternalUrls__1.java
     │       │   ├── InnerError.java
     │       │   ├── Owner.java
     │       │   ├── Playlist.java
@@ -278,15 +279,20 @@ src/
 
 ## Design Patterns
 
-### Singleton Pattern — `TokenManager`
-Provides a single shared token cache for all parallel threads. `getToken()` is `synchronized`, so only one thread renews an expiring token while the others reuse it — preventing race conditions and duplicate refresh requests during concurrent test execution.
+### Singleton Pattern — `ConfigLoader` and `DataLoader`
+Both classes expose a single shared instance through `getInstance()`, so configuration and test data are loaded once and reused by every test.
 
-### Builder Pattern — POJOs with Lombok
+### Shared token cache — `TokenManager`
+`TokenManager` stores the access token and its expiry in static fields, so the whole test run shares one token. `getToken()` is `static synchronized`, so only one thread renews an expiring token while the others reuse it — preventing race conditions and duplicate refresh requests during parallel execution.
+
+### Builder Pattern — `SpecBuilder`
+`SpecBuilder` uses REST Assured's `RequestSpecBuilder` and `ResponseSpecBuilder` to build reusable request and response specifications step by step:
 ```java
-Playlist playlist = Playlist.builder()
-    .name(faker.name().fullName())
-    .description(faker.lorem().sentence())
-    .isPublic(false)
+new RequestSpecBuilder()
+    .setBaseUri("https://api.spotify.com")
+    .setBasePath(BASE_PATH)
+    .setContentType(ContentType.JSON)
+    .log(LogDetail.ALL)
     .build();
 ```
 
@@ -319,9 +325,8 @@ PlaylistApi.update(playlistId, updatedPlaylist);
 - Spotify Developer account with app credentials
 
 ### Environment Variables
+The base URIs (`https://api.spotify.com` and `https://accounts.spotify.com`) are set in `SpecBuilder.java`. The credentials below are required:
 ```
-BASE_URI=https://api.spotify.com
-ACCOUNT_BASE_URI=https://accounts.spotify.com
 CLIENT_ID=your_spotify_client_id
 CLIENT_SECRET=your_spotify_client_secret
 REFRESH_TOKEN=your_refresh_token
@@ -333,10 +338,9 @@ GRANT_TYPE=refresh_token
 
 ### Run all tests
 ```bash
-mvn clean test \
-  -DBASE_URI=https://api.spotify.com \
-  -DACCOUNT_BASE_URI=https://accounts.spotify.com
+mvn clean test
 ```
+With credentials in `config.properties`, or passed as system properties (for example `-DCLIENT_ID=...`) or environment variables.
 
 ### Generate Allure report
 ```bash
@@ -393,7 +397,7 @@ This project intentionally runs on **two independent CI/CD systems** to demonstr
 Runs on a local Jenkins server. Pulls from GitHub, compiles, executes tests with parameters injected at build time, and reports results.
 
 ```
-GitHub Push → Jenkins pulls → mvn clean test → 5 parallel threads → BUILD SUCCESS
+GitHub Push → Jenkins pulls → mvn clean test → tests run in parallel → BUILD SUCCESS
 ```
 
 **Sample build output:**
@@ -426,7 +430,7 @@ GitHub Push → GitHub-hosted runner spins up → mvn clean test → BUILD SUCCE
 
 ## Test Reports
 
-Allure reports generated after each run include full request/response details, step-by-step execution breakdown, and historical trends.
+Allure reports generated after each run include a step-by-step execution breakdown and pass/fail results. Full request/response details appear in the REST Assured console logs.
 
 ```bash
 mvn clean test
