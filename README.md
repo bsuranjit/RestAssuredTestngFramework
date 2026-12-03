@@ -4,7 +4,6 @@
 > The current version, with parallel execution, targeted retry handling, JSON Schema contract tests, Docker, Jenkins and GitHub Actions, is here:
 > 👉 **[spotify-api-automation](https://github.com/bsuranjit/spotify-api-automation)**
 
-[![Spotify API Tests](https://github.com/bsuranjit/RestAssuredTestngFramework/actions/workflows/maven-tests.yml/badge.svg)](https://github.com/bsuranjit/RestAssuredTestngFramework/actions)
 
 > Enterprise-style REST API automation framework built from scratch using Java, REST Assured, and TestNG — tested against the **live Spotify Web API** with full OAuth2 token management, parallel execution, Docker containerization, and dual CI/CD integration (Jenkins + GitHub Actions).
 
